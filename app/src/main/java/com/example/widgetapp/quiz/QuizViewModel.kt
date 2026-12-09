@@ -1,6 +1,7 @@
 package com.example.widgetapp.quiz
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -9,11 +10,16 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-class QuizViewModel(
-    private val repository: QuizAiRepository = OpenAiCompatibleQuizAiRepository(),
-) : ViewModel() {
+class QuizViewModel(application: Application) : AndroidViewModel(application) {
+    private val settingsStore = QuizAiSettingsStore(application)
+    private val repository: QuizAiRepository =
+        OpenAiCompatibleQuizAiRepository(settingsProvider = settingsStore::load)
+
     private val _uiState = MutableStateFlow(QuizUiState())
     val uiState: StateFlow<QuizUiState> = _uiState.asStateFlow()
+
+    private val _requiresLogin = MutableStateFlow(!settingsStore.load().isUsable)
+    val requiresLogin: StateFlow<Boolean> = _requiresLogin.asStateFlow()
 
     private val preloadedQuestions = ArrayDeque<QuizQuestion>()
     private val recentPrompts = ArrayDeque<String>()
@@ -21,7 +27,15 @@ class QuizViewModel(
     private var questionRequestId = 0L
 
     init {
-        loadInitialBatch()
+        if (!_requiresLogin.value) loadInitialBatch()
+    }
+
+    /** Called after the stored API key is rejected, so the UI can send the user back to login. */
+    fun onSignedOut(message: String? = null) {
+        questionRequestId++
+        resetSession()
+        _requiresLogin.value = true
+        _uiState.value = QuizUiState(isLoading = false, errorMessage = message)
     }
 
     fun submitAnswer(answer: String) {
@@ -66,6 +80,29 @@ class QuizViewModel(
         }
     }
 
+    private fun showFailure(error: Throwable) {
+        if (error.isAuthError()) {
+            onSignedOut(error.message)
+            return
+        }
+        _uiState.value = QuizUiState(
+            isLoading = false,
+            errorMessage = error.message ?: "题目暂时加载失败，请重试。",
+        )
+    }
+
+    /** 401/403 means the saved key is no longer valid, so the user must sign in again. */
+    private fun Throwable.isAuthError(): Boolean {
+        val message = message.orEmpty()
+        return message.contains("（401）") || message.contains("（403）")
+    }
+
+    private fun resetSession() {
+        preloadedQuestions.clear()
+        recentPrompts.clear()
+        nextSubjectIndex = 0
+    }
+
     private fun loadInitialBatch() {
         val requestId = ++questionRequestId
         _uiState.value = QuizUiState(isLoading = true)
@@ -78,10 +115,14 @@ class QuizViewModel(
 
             val questions = results.mapNotNull { it.getOrNull() }
             if (questions.isEmpty()) {
+                val failure = results.firstNotNullOfOrNull { it.exceptionOrNull() }
+                if (failure != null && failure.isAuthError()) {
+                    onSignedOut(failure.message)
+                    return@launch
+                }
                 _uiState.value = QuizUiState(
                     isLoading = false,
-                    errorMessage = results.firstNotNullOfOrNull { it.exceptionOrNull()?.message }
-                        ?: "题目暂时加载失败，请重试。",
+                    errorMessage = failure?.message ?: "题目暂时加载失败，请重试。",
                 )
                 return@launch
             }
@@ -99,12 +140,7 @@ class QuizViewModel(
                     if (requestId == questionRequestId) showQuestion(question)
                 }
                 .onFailure { error ->
-                    if (requestId == questionRequestId) {
-                        _uiState.value = QuizUiState(
-                            isLoading = false,
-                            errorMessage = error.message ?: "题目暂时加载失败，请重试。",
-                        )
-                    }
+                    if (requestId == questionRequestId) showFailure(error)
                 }
         }
     }

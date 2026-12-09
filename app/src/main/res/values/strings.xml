@@ -13,4 +13,18 @@
     <string name="retry">重新试试</string>
     <string name="choose_an_answer">请先选择一个答案</string>
     <string name="enter_an_answer">请先填写答案</string>
+
+    <string name="login_brand">小知问答</string>
+    <string name="login_title">连接 AI 服务</string>
+    <string name="login_subtitle">填写你的接口信息，密钥只保存在这台设备上。</string>
+    <string name="login_api_key_hint">API Key</string>
+    <string name="login_api_key_helper">支持 OpenAI 兼容接口，例如 sk-…</string>
+    <string name="login_base_url_hint">Base URL</string>
+    <string name="login_model_hint">模型名称</string>
+    <string name="login_submit">开始答题</string>
+    <string name="login_verifying">正在连接…</string>
+    <string name="change_account">切换账号</string>
+    <string name="login_api_key_required">请填写 API Key</string>
+    <string name="login_base_url_invalid">Base URL 需要以 http:// 或 https:// 开头</string>
+    <string name="login_verify_failed">连接失败，请检查密钥与地址后重试。</string>
 </resources>

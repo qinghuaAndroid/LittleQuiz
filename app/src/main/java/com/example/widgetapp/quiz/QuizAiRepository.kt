@@ -1,6 +1,5 @@
 package com.example.widgetapp.quiz
 
-import com.example.widgetapp.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Interceptor
@@ -39,13 +38,25 @@ private data class ChatMessage(val role: String, val content: String)
 private data class ChatCompletionResponse(val choices: List<ChatChoice>?)
 private data class ChatChoice(val message: ChatMessage?)
 
-/** Calls the configured AI gateway through Retrofit and a shared OkHttp client. */
-class OpenAiCompatibleQuizAiRepository : QuizAiRepository {
-    private val service: OpenAiCompatibleService = createService()
+/**
+ * Calls the configured AI gateway through Retrofit and a shared OkHttp client.
+ *
+ * [settingsProvider] is read on every request so that changes made on the login screen
+ * (or a different account) take effect without rebuilding the client or restarting the app.
+ */
+class OpenAiCompatibleQuizAiRepository(
+    private val settingsProvider: () -> QuizAiSettings,
+) : QuizAiRepository {
+    private val service: OpenAiCompatibleService by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        createService(settingsProvider())
+    }
+
     override suspend fun generateQuestion(
         subject: Subject,
         recentPrompts: List<String>,
     ): QuizQuestion = withContext(Dispatchers.IO) {
+        val settings = settingsProvider()
+        check(settings.isUsable) { MISSING_KEY_MESSAGE }
         val content = requestCompletion(
             systemPrompt = """
                 你是一位严谨、友善的小学教师。请只生成一题适合中国小学 1 到 6 年级的${subject.label}题。
@@ -57,17 +68,19 @@ class OpenAiCompatibleQuizAiRepository : QuizAiRepository {
                 请生成一道与下面最近题目在主题、题型、数值或文本上明显不同的新题：
                 ${recentPrompts.ifEmpty { listOf("暂无历史题目") }.joinToString("\n")}
             """.trimIndent(),
+            settings = settings,
         )
         parseQuestion(content)
     }
 
-    private suspend fun requestCompletion(systemPrompt: String, userPrompt: String): String {
-        check(BuildConfig.QUIZ_AI_API_KEY.isNotBlank()) {
-            "尚未配置 AI 密钥，请在 local.properties 中填写 QUIZ_AI_API_KEY。"
-        }
+    private suspend fun requestCompletion(
+        systemPrompt: String,
+        userPrompt: String,
+        settings: QuizAiSettings,
+    ): String {
         val response = service.createChatCompletion(
             ChatCompletionRequest(
-                model = BuildConfig.QUIZ_AI_MODEL,
+                model = settings.resolvedModel,
                 temperature = 0.7,
                 response_format = ResponseFormat(type = "json_object"),
                 messages = listOf(
@@ -113,12 +126,14 @@ class OpenAiCompatibleQuizAiRepository : QuizAiRepository {
         for (index in 0 until length()) add(getString(index).trim())
     }
 
-    private companion object {
-        fun createService(): OpenAiCompatibleService {
+    companion object {
+        const val MISSING_KEY_MESSAGE: String = "尚未登录，请先在登录页填写 API Key。"
+
+        private fun createService(settings: QuizAiSettings): OpenAiCompatibleService {
             val authInterceptor = Interceptor { chain ->
                 chain.proceed(
                     chain.request().newBuilder()
-                        .header("Authorization", "Bearer ${BuildConfig.QUIZ_AI_API_KEY}")
+                        .header("Authorization", "Bearer ${settings.apiKey.trim()}")
                         .header("Content-Type", "application/json")
                         .build(),
                 )
@@ -134,7 +149,7 @@ class OpenAiCompatibleQuizAiRepository : QuizAiRepository {
                 .addInterceptor(loggingInterceptor)
                 .build()
             return Retrofit.Builder()
-                .baseUrl(BuildConfig.QUIZ_AI_BASE_URL.trimEnd('/') + "/")
+                .baseUrl(settings.resolvedBaseUrl.trimEnd('/') + "/")
                 .client(client)
                 .addConverterFactory(GsonConverterFactory.create())
                 .build()

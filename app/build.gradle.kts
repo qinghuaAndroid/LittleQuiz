@@ -1,5 +1,3 @@
-import java.util.Properties
-
 plugins {
     alias(libs.plugins.android.application)
 }
@@ -18,17 +16,6 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-
-        val localProperties = Properties().apply {
-            val propertiesFile = rootProject.file("local.properties")
-            if (propertiesFile.exists()) propertiesFile.inputStream().use(::load)
-        }
-        fun localProperty(name: String, default: String) = localProperties.getProperty(name, default)
-            .replace("\\", "\\\\")
-            .replace("\"", "\\\"")
-        buildConfigField("String", "QUIZ_AI_BASE_URL", "\"${localProperty("QUIZ_AI_BASE_URL", "https://kuaijianai.cn/v1")}\"")
-        buildConfigField("String", "QUIZ_AI_MODEL", "\"${localProperty("QUIZ_AI_MODEL", "deepseek-chat")}\"")
-        buildConfigField("String", "QUIZ_AI_API_KEY", "\"${localProperty("QUIZ_AI_API_KEY", "")}\"")
     }
 
     buildTypes {

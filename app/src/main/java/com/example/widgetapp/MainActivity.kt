@@ -13,6 +13,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.example.widgetapp.databinding.ActivityMainBinding
 import com.example.widgetapp.quiz.AnswerType
+import com.example.widgetapp.quiz.QuizAiSettingsStore
 import com.example.widgetapp.quiz.QuizQuestion
 import com.example.widgetapp.quiz.QuizUiState
 import com.example.widgetapp.quiz.QuizViewModel
@@ -34,6 +35,7 @@ class MainActivity : AppCompatActivity() {
 
         binding.submitButton.setOnClickListener { submitAnswer() }
         binding.retryButton.setOnClickListener { viewModel.retry() }
+        binding.changeAccountButton.setOnClickListener { signOut() }
         configureSwipe()
         observeQuiz()
     }
@@ -46,12 +48,26 @@ class MainActivity : AppCompatActivity() {
     private fun observeQuiz() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    viewModel.requiresLogin.collect { requiresLogin ->
+                        if (!requiresLogin) return@collect
+                        startActivity(LoginActivity.intent(this@MainActivity))
+                        finish()
+                    }
+                }
                 viewModel.uiState.collect { state ->
                     lastState = state
                     render(state)
                 }
             }
         }
+    }
+
+    /** Clears the stored key and returns to the login screen. */
+    private fun signOut() {
+        QuizAiSettingsStore(this).clearApiKey()
+        startActivity(LoginActivity.intent(this))
+        finish()
     }
 
     private fun render(state: QuizUiState) = with(binding) {
